@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KR Advisory — Mise en ligne</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <img src="logo.svg" alt="KR" class="mark">
+    <div>
+      <h1>KR Advisory</h1>
+      <p class="sub">Mise en ligne du thème</p>
+    </div>
+  </header>
+
+  <!-- Écran de premier lancement : jeton GitHub -->
+  <section id="setup" class="card" hidden>
+    <h2>Connexion à GitHub</h2>
+    <p>L'app a besoin d'un <strong>jeton GitHub</strong> pour lire et mettre en ligne votre thème. Il est rangé dans le Trousseau de votre Mac.</p>
+    <ol class="steps">
+      <li><button class="link" data-open="token">Ouvrir la page de création du jeton</button></li>
+      <li>Nom : <code>App KR Advisory</code> · Expiration : 1 an</li>
+      <li>Repository access : <em>Only select repositories</em> → <code>kr-advisory-theme</code></li>
+      <li>Permissions : <strong>Actions</strong> et <strong>Contents</strong> en <em>Read and write</em></li>
+      <li>Cliquez sur <em>Generate token</em>, copiez-le et collez-le ici :</li>
+    </ol>
+    <form id="token-form">
+      <input id="token" type="password" placeholder="github_pat_…" autocomplete="off" spellcheck="false" required>
+      <button type="submit" class="btn primary">Enregistrer</button>
+    </form>
+    <p id="setup-msg" class="msg" role="status"></p>
+  </section>
+
+  <main id="main" hidden>
+    <!-- Statut et mise en ligne -->
+    <section class="card status">
+      <div class="status-line">
+        <span id="dot" class="dot"></span>
+        <div>
+          <p id="status-title" class="status-title">Chargement…</p>
+          <p id="status-detail" class="muted"></p>
+        </div>
+      </div>
+      <button id="deploy" class="btn primary wide">Mettre en ligne maintenant</button>
+      <p id="deploy-msg" class="msg" role="status"></p>
+      <button class="link small" data-open="actions">Voir le détail sur GitHub</button>
+    </section>
+
+    <!-- Raccourcis -->
+    <nav class="shortcuts">
+      <button class="btn ghost" data-open="site">Le site</button>
+      <button class="btn ghost" data-open="admin">Admin WordPress</button>
+      <button class="btn ghost" data-open="github">GitHub</button>
+    </nav>
+
+    <!-- Historique -->
+    <section class="card">
+      <div class="row">
+        <h2>Versions du thème</h2>
+        <button id="refresh" class="link small">Actualiser</button>
+      </div>
+      <ul id="versions" class="versions"></ul>
+    </section>
+
+    <footer class="foot">
+      <button id="forget" class="link small">Changer de jeton GitHub</button>
+    </footer>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

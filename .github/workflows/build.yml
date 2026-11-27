@@ -1,0 +1,58 @@
+# Compile l'app Mac (Intel + Apple Silicon) sur un Mac de GitHub
+# et publie le .dmg dans l'onglet « Releases » du dépôt.
+name: Construire l'app Mac
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Installer l'outil Tauri
+        run: npm install
+
+      - name: Générer les icônes
+        run: npx tauri icon src-tauri/app-icon.png
+
+      - name: Compiler l'app
+        run: npx tauri build --target universal-apple-darwin
+
+      - name: Publier le .dmg
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          DMG=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg | head -1)
+          cp "$DMG" KR-Advisory.dmg
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest KR-Advisory.dmg \
+            --title "KR Advisory — dernière version" \
+            --notes "Compilée automatiquement depuis le commit ${GITHUB_SHA::7}."
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KR-Advisory-dmg
+          path: KR-Advisory.dmg

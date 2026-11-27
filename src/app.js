@@ -1,0 +1,217 @@
+// Interface de l'app KR Advisory. Les appels GitHub sont faits côté Rust (main.rs).
+const invoke = window.__TAURI__.core.invoke;
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  runs: [],
+  versions: [],
+  watching: new Set(),   // mises en ligne en cours que l'on suit pour la notification
+  known: new Set(),      // mises en ligne déjà vues
+  awaitingSince: 0,      // horodatage d'une action lancée depuis l'app
+  timer: null,
+  first: true,
+};
+
+// ---------- Utilitaires ----------
+const rtf = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
+function ago(iso) {
+  const s = (new Date(iso).getTime() - Date.now()) / 1000;
+  const steps = [[60, "second"], [3600, "minute"], [86400, "hour"], [604800, "day"], [2629800, "week"], [Infinity, "month"]];
+  const div = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2629800 };
+  for (const [limit, unit] of steps) {
+    if (Math.abs(s) < limit) return rtf.format(Math.round(s / div[unit]), unit);
+  }
+  return "";
+}
+function fullDate(iso) {
+  return new Date(iso).toLocaleString("fr-CH", { dateStyle: "medium", timeStyle: "short" });
+}
+function el(tag, props = {}, children = []) {
+  const n = document.createElement(tag);
+  Object.assign(n, props);
+  for (const c of [].concat(children)) n.append(c);
+  return n;
+}
+function setMsg(id, text, kind = "") {
+  const m = $(id);
+  m.textContent = text || "";
+  m.className = "msg" + (kind ? " " + kind : "");
+}
+const eventLabel = {
+  push: "après une modification du thème",
+  workflow_dispatch: "lancée à la main",
+};
+
+// ---------- Démarrage ----------
+async function start() {
+  const ok = await invoke("has_token");
+  $("setup").hidden = ok;
+  $("main").hidden = !ok;
+  if (ok) refresh();
+}
+
+$("token-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setMsg("setup-msg", "Vérification du jeton…");
+  try {
+    await invoke("save_token", { token: $("token").value });
+    $("token").value = "";
+    setMsg("setup-msg", "");
+    start();
+  } catch (err) {
+    setMsg("setup-msg", String(err), "err");
+  }
+});
+
+$("forget").addEventListener("click", async () => {
+  await invoke("forget_token");
+  clearTimeout(state.timer);
+  start();
+});
+
+document.querySelectorAll("[data-open]").forEach((b) =>
+  b.addEventListener("click", () => invoke("open_link", { target: b.dataset.open }).catch(() => {}))
+);
+
+$("refresh").addEventListener("click", () => refresh());
+
+// ---------- Mise en ligne ----------
+$("deploy").addEventListener("click", async () => {
+  $("deploy").disabled = true;
+  setMsg("deploy-msg", "Demande envoyée à GitHub…");
+  try {
+    await invoke("deploy_now");
+    state.awaitingSince = Date.now();
+    setMsg("deploy-msg", "C'est parti. Le statut se met à jour tout seul.", "ok");
+    setTimeout(refresh, 4000);
+  } catch (err) {
+    setMsg("deploy-msg", String(err), "err");
+    $("deploy").disabled = false;
+  }
+});
+
+// ---------- Rafraîchissement ----------
+async function refresh() {
+  clearTimeout(state.timer);
+  try {
+    const [runs, versions] = await Promise.all([invoke("list_runs"), invoke("list_versions")]);
+    state.runs = runs;
+    state.versions = versions;
+    checkNotifications(runs);
+    renderStatus();
+    renderVersions();
+  } catch (err) {
+    $("dot").className = "dot err";
+    $("status-title").textContent = "Impossible de lire l'état";
+    $("status-detail").textContent = String(err);
+  }
+  const busy = state.runs.some((r) => r.status !== "completed") || Date.now() - state.awaitingSince < 120000;
+  state.timer = setTimeout(refresh, busy ? 6000 : 60000);
+}
+
+function checkNotifications(runs) {
+  for (const r of runs) {
+    const isNew = !state.known.has(r.id);
+    state.known.add(r.id);
+    if (state.first) {
+      if (r.status !== "completed") state.watching.add(r.id);
+      continue;
+    }
+    const startedFromApp = isNew && new Date(r.created_at).getTime() >= state.awaitingSince - 60000 && state.awaitingSince;
+    if (r.status !== "completed") {
+      state.watching.add(r.id);
+    } else if (state.watching.has(r.id) || startedFromApp) {
+      state.watching.delete(r.id);
+      if (r.conclusion === "success") {
+        invoke("notify", { title: "KR Advisory", body: "Le thème est en ligne sur kr-advisory.ch." });
+      } else {
+        invoke("notify", { title: "KR Advisory — échec", body: "La mise en ligne a échoué. Le site n'a pas changé." });
+      }
+    }
+  }
+  state.first = false;
+}
+
+function renderStatus() {
+  const last = state.runs[0];
+  const dot = $("dot");
+  const deploy = $("deploy");
+  if (!last) {
+    dot.className = "dot";
+    $("status-title").textContent = "Aucune mise en ligne pour l'instant";
+    $("status-detail").textContent = "";
+    deploy.disabled = false;
+    return;
+  }
+  const how = eventLabel[last.event] || "";
+  if (last.status !== "completed") {
+    dot.className = "dot run";
+    $("status-title").textContent = "Mise en ligne en cours…";
+    $("status-detail").textContent = `Démarrée ${ago(last.created_at)} ${how}`.trim();
+    deploy.disabled = true;
+  } else if (last.conclusion === "success") {
+    dot.className = "dot ok";
+    $("status-title").textContent = "En ligne";
+    $("status-detail").textContent = `Dernière mise en ligne ${ago(last.updated_at)} ${how}`.trim();
+    deploy.disabled = false;
+    if (Date.now() - state.awaitingSince > 120000) setMsg("deploy-msg", "");
+  } else {
+    dot.className = "dot err";
+    $("status-title").textContent = "La dernière mise en ligne a échoué";
+    $("status-detail").textContent = `${fullDate(last.updated_at)} · le site garde la version précédente.`;
+    deploy.disabled = false;
+  }
+}
+
+function onlineSha() {
+  const ok = state.runs.find((r) => r.status === "completed" && r.conclusion === "success");
+  return ok ? ok.head_sha : null;
+}
+
+function renderVersions() {
+  const list = $("versions");
+  list.replaceChildren();
+  const online = onlineSha();
+  const running = state.runs.find((r) => r.status !== "completed");
+  state.versions.forEach((v, i) => {
+    const meta = el("p", { className: "v-meta", textContent: `${fullDate(v.date)} · ${v.short}` });
+    const li = el("li", {}, [el("p", { className: "v-title", textContent: v.message || "(sans titre)" }), meta]);
+    if (v.sha === online) {
+      li.append(el("span", { className: "badge", textContent: "En ligne" }));
+    } else if (running && running.head_sha === v.sha) {
+      li.append(el("span", { className: "badge", textContent: "En cours de mise en ligne" }));
+    } else if (i > 0) {
+      li.append(restoreButton(v, li));
+    }
+    list.append(li);
+  });
+}
+
+function restoreButton(v, li) {
+  const btn = el("button", { className: "btn small", textContent: "Revenir à cette version" });
+  btn.addEventListener("click", () => {
+    const box = el("div", { className: "confirm" });
+    const yes = el("button", { className: "btn small danger", textContent: "Oui, revenir" });
+    const no = el("button", { className: "btn small", textContent: "Annuler" });
+    box.append("Le site reprendra cette version.", yes, no);
+    btn.replaceWith(box);
+    no.addEventListener("click", () => box.replaceWith(restoreButton(v, li)));
+    yes.addEventListener("click", async () => {
+      yes.disabled = no.disabled = true;
+      setMsg("deploy-msg", "Retour à la version choisie…");
+      try {
+        await invoke("restore_version", { sha: v.sha });
+        state.awaitingSince = Date.now();
+        setMsg("deploy-msg", "Version rétablie. La mise en ligne démarre.", "ok");
+        setTimeout(refresh, 4000);
+      } catch (err) {
+        setMsg("deploy-msg", String(err), "err");
+        box.replaceWith(restoreButton(v, li));
+      }
+    });
+  });
+  return btn;
+}
+
+window.addEventListener("focus", () => { if (!$("main").hidden) refresh(); });
+start();
