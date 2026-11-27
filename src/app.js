@@ -95,6 +95,7 @@ async function refresh() {
   clearTimeout(state.timer);
   try {
     const [runs, versions] = await Promise.all([invoke("list_runs"), invoke("list_versions")]);
+    refreshPreview();
     state.runs = runs;
     state.versions = versions;
     checkNotifications(runs);
@@ -212,6 +213,73 @@ function restoreButton(v, li) {
   });
   return btn;
 }
+
+// ---------- Aperçu local ----------
+async function refreshPreview() {
+  try {
+    const p = await invoke("preview_status");
+    const list = $("pending");
+    list.replaceChildren(...p.pending.map((c) => el("li", { textContent: `${c.message} · ${fullDate(c.date)}` })));
+    let text;
+    if (!p.local_found) {
+      text = "WordPress local introuvable. Installez l'app Local et créez le site « kr-advisory ».";
+    } else if (p.local_sha && p.local_sha === p.preview_sha) {
+      text = "L'aperçu est à jour.";
+    } else if (p.local_sha) {
+      text = "De nouvelles modifications sont prêtes : mettez à jour l'aperçu.";
+    } else {
+      text = "Aperçu jamais chargé : cliquez sur « Mettre à jour l'aperçu ».";
+    }
+    if (p.pending.length) {
+      text += ` ${p.pending.length} modification${p.pending.length > 1 ? "s" : ""} en attente de publication :`;
+    } else {
+      text += " Rien en attente : le site est identique à l'aperçu.";
+    }
+    $("preview-state").textContent = text;
+    $("sync").disabled = !p.local_found;
+    $("publish").disabled = p.pending.length === 0;
+  } catch (err) {
+    $("preview-state").textContent = String(err);
+  }
+}
+
+$("sync").addEventListener("click", async () => {
+  $("sync").disabled = true;
+  setMsg("preview-msg", "Téléchargement des modifications…");
+  try {
+    await invoke("sync_preview");
+    setMsg("preview-msg", "Aperçu mis à jour. Rechargez la page dans le navigateur.", "ok");
+    invoke("open_link", { target: "preview" }).catch(() => {});
+  } catch (err) {
+    setMsg("preview-msg", String(err), "err");
+  }
+  refreshPreview();
+});
+
+$("publish").addEventListener("click", () => {
+  const btn = $("publish");
+  const box = el("div", { className: "confirm" });
+  const yes = el("button", { className: "btn small danger", textContent: "Oui, publier" });
+  const no = el("button", { className: "btn small", textContent: "Annuler" });
+  box.append("Ces modifications partent sur kr-advisory.ch.", yes, no);
+  btn.parentElement.after(box);
+  btn.disabled = true;
+  no.addEventListener("click", () => { box.remove(); refreshPreview(); });
+  yes.addEventListener("click", async () => {
+    yes.disabled = no.disabled = true;
+    setMsg("preview-msg", "Publication…");
+    try {
+      const done = await invoke("publish_preview");
+      state.awaitingSince = Date.now();
+      setMsg("preview-msg", done ? "Publié. La mise en ligne démarre." : "Rien à publier.", "ok");
+      setTimeout(refresh, 4000);
+    } catch (err) {
+      setMsg("preview-msg", String(err), "err");
+    }
+    box.remove();
+    refreshPreview();
+  });
+});
 
 window.addEventListener("focus", () => { if (!$("main").hidden) refresh(); });
 start();

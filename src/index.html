@@ -48,6 +48,21 @@
       <button class="link small" data-open="actions">Voir le détail sur GitHub</button>
     </section>
 
+    <!-- Aperçu local -->
+    <section class="card" id="preview-card">
+      <div class="row">
+        <h2>Aperçu sur votre Mac</h2>
+        <button class="link small" data-open="preview">Ouvrir l'aperçu</button>
+      </div>
+      <p id="preview-state" class="muted">Chargement…</p>
+      <ul id="pending" class="pending"></ul>
+      <div class="actions">
+        <button id="sync" class="btn">Mettre à jour l'aperçu</button>
+        <button id="publish" class="btn primary">Publier sur le site</button>
+      </div>
+      <p id="preview-msg" class="msg" role="status"></p>
+    </section>
+
     <!-- Raccourcis -->
     <nav class="shortcuts">
       <button class="btn ghost" data-open="site">Le site</button>

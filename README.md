@@ -5,7 +5,9 @@ Petite app qui pilote la mise en ligne du thème [kokodnb/kr-advisory-theme](htt
 - statut de la dernière mise en ligne et bouton **Mettre en ligne maintenant** ;
 - historique des versions du thème et **retour à une version précédente** (sans effacer l'historique) ;
 - notification macOS quand une mise en ligne est terminée ou a échoué ;
-- raccourcis vers le site, l'admin WordPress et GitHub.
+- raccourcis vers le site, l'admin WordPress et GitHub ;
+- **aperçu local** : charge la branche `essai` dans le WordPress local (app Local,
+  site `kr-advisory`), puis **Publier sur le site** fusionne `essai` dans `main`.
 
 ## Installer
 

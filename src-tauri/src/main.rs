@@ -15,6 +15,8 @@ const OWNER: &str = "kokodnb";
 const REPO: &str = "kr-advisory-theme";
 const WORKFLOW: &str = "deploy.yml";
 const BRANCH: &str = "main";
+const PREVIEW_BRANCH: &str = "essai";
+const PREVIEW_URL: &str = "http://kr-advisory.local/";
 const KEYCHAIN_SERVICE: &str = "ch.kr-advisory.miseenligne";
 const KEYCHAIN_ACCOUNT: &str = "github-token";
 
@@ -247,12 +249,147 @@ fn open_link(app: AppHandle, target: String) -> Result<(), String> {
         "github" => format!("https://github.com/{OWNER}/{REPO}"),
         "actions" => format!("https://github.com/{OWNER}/{REPO}/actions"),
         "token" => "https://github.com/settings/personal-access-tokens/new".to_string(),
+        "preview" => PREVIEW_URL.to_string(),
+        "local" => "https://localwp.com/".to_string(),
         other if other.starts_with(&format!("https://github.com/{OWNER}/{REPO}/")) => other.to_string(),
         _ => return Err("Lien non autorisé.".into()),
     };
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| e.to_string())
+}
+
+
+// ---------- Aperçu local (WordPress dans l'app « Local ») ----------
+
+fn preview_dir() -> Result<std::path::PathBuf, String> {
+    let home = std::env::var("HOME").map_err(|_| "Dossier personnel introuvable.".to_string())?;
+    Ok(std::path::PathBuf::from(home)
+        .join("Local Sites/kr-advisory/app/public/wp-content/themes/kr-advisory"))
+}
+
+#[derive(Serialize)]
+struct Pending {
+    message: String,
+    date: String,
+}
+
+#[derive(Serialize)]
+struct PreviewStatus {
+    local_found: bool,
+    local_path: String,
+    local_sha: Option<String>,
+    preview_sha: String,
+    pending: Vec<Pending>,
+}
+
+#[tauri::command]
+async fn preview_status() -> Result<PreviewStatus, String> {
+    let dir = preview_dir()?;
+    let themes = dir.parent().map(|p| p.exists()).unwrap_or(false);
+    let local_sha = std::fs::read_to_string(dir.join(".apercu-version"))
+        .ok()
+        .map(|s| s.trim().to_string());
+    let cmp = gh(Method::GET, &format!("/compare/{BRANCH}...{PREVIEW_BRANCH}"), None).await?;
+    let commits = cmp["commits"].as_array().cloned().unwrap_or_default();
+    let preview_sha = gh(Method::GET, &format!("/commits/{PREVIEW_BRANCH}"), None).await?["sha"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    Ok(PreviewStatus {
+        local_found: themes,
+        local_path: dir.to_string_lossy().into(),
+        local_sha,
+        preview_sha,
+        pending: commits
+            .iter()
+            .rev()
+            .map(|c| Pending {
+                message: c["commit"]["message"].as_str().unwrap_or("").lines().next().unwrap_or("").into(),
+                date: c["commit"]["committer"]["date"].as_str().unwrap_or("").into(),
+            })
+            .collect(),
+    })
+}
+
+/// Télécharge la branche « essai » et la copie dans le WordPress local.
+#[tauri::command]
+async fn sync_preview() -> Result<String, String> {
+    let dir = preview_dir()?;
+    let themes = dir.parent().ok_or("Chemin invalide.")?.to_path_buf();
+    if !themes.exists() {
+        return Err("WordPress local introuvable : créez d'abord le site « kr-advisory » dans l'app Local.".into());
+    }
+    let token = read_token()?;
+    let sha = github(Method::GET, &format!("/commits/{PREVIEW_BRANCH}"), None, &token).await?["sha"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
+    let client = reqwest::Client::builder()
+        .user_agent("KR-Advisory-Mise-en-ligne/1.0")
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let bytes = client
+        .get(format!("https://api.github.com/repos/{OWNER}/{REPO}/zipball/{PREVIEW_BRANCH}"))
+        .bearer_auth(&token)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+        .map_err(|_| "Téléchargement impossible.".to_string())?
+        .error_for_status()
+        .map_err(|e| format!("Téléchargement refusé ({e})."))?
+        .bytes()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // Extraction dans un dossier temporaire, puis remplacement du thème local.
+    let tmp = themes.join(".kr-advisory-apercu-tmp");
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i).map_err(|e| e.to_string())?;
+        let Some(path) = file.enclosed_name() else { continue };
+        // L'archive GitHub commence par un dossier « kokodnb-kr-advisory-theme-<sha> » : on le retire.
+        let rel: std::path::PathBuf = path.components().skip(1).collect();
+        if rel.as_os_str().is_empty() || rel.starts_with(".github") {
+            continue;
+        }
+        let out = tmp.join(&rel);
+        if file.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+        } else {
+            if let Some(parent) = out.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+            std::io::copy(&mut file, &mut f).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::write(tmp.join(".apercu-version"), &sha).map_err(|e| e.to_string())?;
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("Impossible de remplacer l'ancien aperçu : {e}"))?;
+    }
+    std::fs::rename(&tmp, &dir).map_err(|e| e.to_string())?;
+    Ok(sha)
+}
+
+/// Publie sur le vrai site : fusionne « essai » dans « main », ce qui lance la mise en ligne.
+#[tauri::command]
+async fn publish_preview() -> Result<bool, String> {
+    let result = gh(
+        Method::POST,
+        "/merges",
+        Some(json!({
+            "base": BRANCH,
+            "head": PREVIEW_BRANCH,
+            "commit_message": "Publication des modifications validées en aperçu\n\nDepuis l'app KR Advisory."
+        })),
+    )
+    .await?;
+    // GitHub répond vide (204) quand il n'y a rien à publier.
+    Ok(!result.is_null())
 }
 
 fn main() {
@@ -268,7 +405,10 @@ fn main() {
             list_versions,
             restore_version,
             notify,
-            open_link
+            open_link,
+            preview_status,
+            sync_preview,
+            publish_preview
         ])
         .run(tauri::generate_context!())
         .expect("Impossible de démarrer l'app KR Advisory");

@@ -1,6 +1,6 @@
 [package]
 name = "kr-advisory-app"
-version = "1.0.1"
+version = "1.1.0"
 description = "KR Advisory : mise en ligne du thème WordPress"
 edition = "2021"
 
@@ -15,6 +15,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 keyring = { version = "3", features = ["apple-native"] }
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [profile.release]
 strip = true

@@ -115,3 +115,9 @@ main { max-width: 640px; margin: 0 auto; }
   body { font-size: 15px; }
   main, #setup { margin-top: 28px; }
 }
+
+/* Aperçu local */
+.pending { margin: 8px 0 12px; padding-left: 18px; font-size: 13px; }
+.pending li { margin: 3px 0; }
+.actions { display: flex; gap: 8px; }
+.actions .btn { flex: 1; }
