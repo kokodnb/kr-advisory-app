@@ -106,3 +106,12 @@ input {
   background: var(--bg); color: var(--ink);
 }
 .foot { text-align: center; padding-bottom: 18px; }
+
+/* Plein écran : le contenu reste centré et lisible */
+main { max-width: 640px; margin: 0 auto; }
+#setup { max-width: 608px; margin: 16px auto; }
+.top { padding-left: max(22px, calc((100% - 596px) / 2)); padding-right: max(22px, calc((100% - 596px) / 2)); }
+@media (min-width: 900px) {
+  body { font-size: 15px; }
+  main, #setup { margin-top: 28px; }
+}
